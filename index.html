@@ -13,7 +13,7 @@
 <style>
 :root{--bg:#f6f4ef;--card:#fff;--ink:#1b1f2a;--muted:#7a7f8c;--line:#e6e2d8;--navy:#14213d;
   --red:#d7263d;--green:#1f9d63;--amber:#e09f1f;--blue:#2f6fe4;--soft:#eef2fb;
-  --jp:"Hiragino Sans","Yu Gothic","Noto Sans JP","Noto Sans CJK JP",sans-serif;
+  --jp:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP","Noto Sans CJK JP",sans-serif;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
@@ -473,7 +473,7 @@ function tips(best, pass, noSR, corr){
     else t.push('Ngữ điệu: đường đỏ lệch đường xanh – chú ý chỗ mẫu lên/xuống giọng và bắt chước theo.');
   }
   $('pTips').className = 'tips' + (pass ? ' good' : '');
-  $('pTips').innerHTML = '<ul style="margin:0;padding-left:18px">' + t.map(x => `<li class="jp">${esc(x)}</li>`).join('') + '</ul>';
+  $('pTips').innerHTML = '<ul style="margin:0;padding-left:18px">' + t.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>';
 }
 $('pMine').onclick = () => { if (!mineEl) return toast('Chưa có bản thu'); stopAll(); mineEl.currentTime = 0; mineEl.play().catch(()=>{}); };
 $('pBoth').onclick = async () => { if (!mineEl) return toast('Chưa có bản thu'); await playSample(); await new Promise(r=>setTimeout(r,400)); mineEl.currentTime=0; mineEl.play().catch(()=>{}); };
