@@ -53,7 +53,7 @@ $('go').onclick = async () => {
       const all = buf.getChannelData(0), res = [];
       for (const [a,b] of segList){
         const d = all.slice(Math.floor(a*16000), Math.floor(b*16000));
-        const r = await asr(d, { language:'japanese', task:'transcribe' });
+        const r = await asr(d, { language:'japanese', task:'transcribe', max_new_tokens: 40 });
         res.push({ s:a, e:b, t:(r.text||'').trim() });
         if (res.length % 5 === 0) log(`  ${res.length}/${segList.length}`);
       }
