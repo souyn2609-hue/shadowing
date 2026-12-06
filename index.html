@@ -75,6 +75,9 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
 .dots button.done{background:var(--green);color:#fff}
 .romaji{font-size:15px;color:var(--blue);letter-spacing:.3px}
 .vi{font-size:15px;color:var(--muted);margin:4px 0 8px}
+#calList li.cur{background:#fff3c4;border-radius:6px}
+#calList li.done{color:var(--green)}
+#bookPages img{width:100%;border-radius:8px;margin-top:8px;border:1px solid var(--line)}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:9}
 .toast.on{opacity:1}
 .hide{display:none!important}
@@ -133,6 +136,17 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
 <!-- PRACTICE -->
 <section id="vLesson" class="hide">
   <header class="top"><button class="back" data-go="home">‹ Bài học</button><h1 id="lTitle" style="font-size:18px"></h1></header>
+  <div id="calWarn"></div>
+  <div class="row" style="margin-bottom:12px">
+    <button class="btn alt" id="bookBtn" style="flex:1">📖 Sách gốc + nghe cả đoạn</button>
+    <button class="btn alt" id="calBtn" style="flex:1">✋ Căn câu</button>
+  </div>
+  <div class="card hide" id="bookPanel">
+    <audio id="bookAudio" controls style="width:100%"></audio>
+    <div class="row" style="gap:6px;margin:8px 0" id="bookSpeed"><span class="muted">Tốc độ</span>
+      <button class="chip" data-r="0.75">0.75×</button><button class="chip on" data-r="1">1×</button></div>
+    <div id="bookPages"></div>
+  </div>
   <div class="card stage">
     <div class="idx" id="pIdx"></div>
     <div class="muted" id="pSpk"></div>
@@ -177,6 +191,20 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
     <div class="row" id="pThr"><button class="chip" data-t="70">70</button><button class="chip on" data-t="80">80</button><button class="chip" data-t="90">90</button></div>
   </div>
 </section>
+
+<!-- CALIBRATE -->
+<section id="vCal" class="hide">
+  <header class="top"><button class="back" id="calBack">‹ Quay lại</button><h1 style="font-size:20px">Căn câu</h1></header>
+  <div class="card">
+    <div class="muted">Bấm <b>Bắt đầu</b>, audio hội thoại sẽ chạy. Mỗi khi nghe <b>câu được tô vàng bắt đầu</b> thì chạm nút lớn. Câu cuối nói xong thì chạm thêm một lần để đánh dấu kết thúc. Nên để tốc độ 0.75× cho dễ bấm.</div>
+    <div class="row" style="gap:6px;margin:10px 0" id="calSpeed"><span class="muted">Tốc độ</span>
+      <button class="chip on" data-r="0.75">0.75×</button><button class="chip" data-r="1">1×</button></div>
+    <div class="row"><button class="btn" id="calStart" style="flex:1">▶ Bắt đầu</button><button class="btn alt" id="calStop">■ Dừng</button></div>
+  </div>
+  <button class="btn block red" id="calTap" style="min-height:90px;font-size:20px;margin-bottom:12px" disabled>Chạm khi câu 1 bắt đầu</button>
+  <div class="card"><ol id="calList" style="margin:0;padding-left:22px;line-height:1.9"></ol></div>
+  <div class="row"><button class="btn green" id="calSave" style="flex:1" disabled>Lưu cách căn</button></div>
+</section>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -186,7 +214,7 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('on'),2200); }
-function show(v){ ['Home','Create','Lesson'].forEach(n => $('v'+n).classList.toggle('hide', n!==v)); window.scrollTo(0,0); }
+function show(v){ ['Home','Create','Lesson','Cal'].forEach(n => $('v'+n).classList.toggle('hide', n!==v)); window.scrollTo(0,0); }
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { stopAll(); show('Home'); renderHome(); });
 let AC; const ctx = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
 let THR = +(localStorage.getItem('sh.thr') || 80);
@@ -348,6 +376,10 @@ async function openLesson(l){
     sampleEl = new Audio(URL.createObjectURL(l.audio)); sampleEl.preload = 'auto';
     try { buf = await decodeFile(l.audio); } catch(e){ toast('Không giải mã được audio'); }
   }
+  $('bookPanel').classList.add('hide');
+  $('bookBtn').classList.toggle('hide', !l.audio && !(l.pages && l.pages.length));
+  $('calBtn').classList.toggle('hide', !l.audio);
+  $('calWarn').innerHTML = (l.pack && !l.calibrated) ? '<div class="warn">Bài này chưa được căn câu nên tiếng và chữ có thể lệch. Bấm <b>✋ Căn câu</b> để khớp lại (khoảng 30 giây).</div>' : '';
   renderSeg();
 }
 function renderSeg(){
@@ -547,8 +579,9 @@ $('impFile').onchange = async e => {
       if (p.format !== 'shadowing-pack-1') throw new Error('không đúng định dạng');
       const bin = atob(p.audio), u8 = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
       const audio = new Blob([u8], { type: p.audioType || 'audio/mpeg' });
-      const id = 'p_' + p.name.replace(/\W+/g,'_').slice(0,40);
-      await dbPut({ id, name: p.name, sub: p.sub || '', created: Date.now() - ok, audio, audioType: audio.type,
+      const id = p.key ? 'p_' + p.key : 'p_' + p.name.replace(/\W+/g,'_').slice(0,40);
+      const pages = (p.pages || []).map(b64 => { const b = atob(b64), a = new Uint8Array(b.length); for (let i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return new Blob([a], {type:'image/jpeg'}); });
+      await dbPut({ id, name: p.name, sub: p.sub || '', created: Date.now() - ok, audio, audioType: audio.type, pages, calibrated: !!p.calibrated, pack: true,
         segs: p.segs.map(g => ({ ...g, best:0, passed:false })) });
       ok++;
     } catch(err){ toast(f.name + ': ' + err.message); }
@@ -571,6 +604,56 @@ $('pNudge').onclick = e => {
   g[k] = Math.max(0, Math.round((g[k] + +d)*100)/100);
   if (g.e - g.s < 0.3) g[k] -= +d;
   dbPut(L).catch(()=>{}); toast(`Đoạn: ${g.s.toFixed(1)}s → ${g.e.toFixed(1)}s`); playSample();
+};
+
+/* ================= Sách gốc ================= */
+let bookURLs = [];
+$('bookBtn').onclick = () => {
+  const pn = $('bookPanel'), open = pn.classList.contains('hide');
+  pn.classList.toggle('hide', !open); if (!open){ $('bookAudio').pause(); return; }
+  stopAll();
+  bookURLs.forEach(u => URL.revokeObjectURL(u)); bookURLs = [];
+  if (L.audio){ const u = URL.createObjectURL(L.audio); bookURLs.push(u); $('bookAudio').src = u; }
+  $('bookPages').innerHTML = (L.pages || []).map(b => { const u = URL.createObjectURL(b); bookURLs.push(u); return `<img src="${u}" alt="Trang sách">`; }).join('') || '<div class="muted">Bài này không có trang sách.</div>';
+};
+$('bookSpeed').onclick = e => { const c = e.target.closest('[data-r]'); if (!c) return; $('bookAudio').playbackRate = +c.dataset.r; $('bookAudio').preservesPitch = true;
+  $('bookSpeed').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); };
+
+/* ================= Căn câu (chạm theo tai) ================= */
+let cal = null, calRate = 0.75;
+$('calBtn').onclick = () => { stopAll(); $('bookAudio').pause();
+  cal = { el: new Audio(URL.createObjectURL(L.audio)), marks: [], i: 0 };
+  renderCal(); show('Cal'); };
+$('calBack').onclick = () => { if (cal) cal.el.pause(); show('Lesson'); renderSeg(); };
+$('calSpeed').onclick = e => { const c = e.target.closest('[data-r]'); if (!c) return; calRate = +c.dataset.r;
+  $('calSpeed').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); };
+function renderCal(){
+  const n = L.segs.length, i = cal.marks.length;
+  $('calList').innerHTML = L.segs.map((g,k) => `<li class="${k < i ? 'done' : k === i ? 'cur' : ''} jp">${esc(g.text)}${k < i ? ` <span class="muted">${cal.marks[k].toFixed(1)}s</span>` : ''}</li>`).join('');
+  $('calTap').textContent = i < n ? `Chạm khi câu ${i+1} bắt đầu` : (i === n ? 'Chạm khi câu cuối KẾT THÚC' : 'Xong! Bấm Lưu');
+  $('calTap').disabled = !(cal.running && i <= n);
+  $('calSave').disabled = i < n + 1;
+  const cur = $('calList').querySelector('.cur'); if (cur) cur.scrollIntoView({ block:'nearest' });
+}
+$('calStart').onclick = () => {
+  cal.marks = []; cal.el.currentTime = 0; cal.el.playbackRate = calRate; cal.el.preservesPitch = cal.el.webkitPreservesPitch = true;
+  cal.el.play().then(() => { cal.running = true; renderCal(); }).catch(err => toast('Không phát được: ' + err.message));
+  cal.el.onended = () => { cal.running = false; if (cal.marks.length === L.segs.length) cal.marks.push(cal.el.duration); renderCal(); };
+};
+$('calStop').onclick = () => { cal.el.pause(); cal.running = false; renderCal(); };
+$('calTap').onclick = () => {
+  if (!cal.running) return;
+  // trừ thời gian phản xạ (~0.25s ngoài đời thực)
+  const t = Math.max(0, cal.el.currentTime - 0.25 * cal.el.playbackRate);
+  cal.marks.push(cal.marks.length === L.segs.length ? cal.el.currentTime + 0.1 : t);
+  if (cal.marks.length > L.segs.length){ cal.el.pause(); cal.running = false; }
+  renderCal();
+};
+$('calSave').onclick = async () => {
+  const m = cal.marks;
+  L.segs.forEach((g,k) => { g.s = Math.round(Math.max(0, m[k] - 0.1)*100)/100; g.e = Math.round((k+1 < L.segs.length ? m[k+1] : m[k+1]) * 100)/100; });
+  L.calibrated = true; await dbPut(L); cal.el.pause(); toast('Đã lưu – tiếng và chữ giờ khớp nhau');
+  $('calWarn').innerHTML = ''; show('Lesson'); renderSeg();
 };
 
 renderHome();
