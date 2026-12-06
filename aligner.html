@@ -20,6 +20,8 @@ textarea{width:100%;min-height:300px;font-family:ui-monospace,Consolas,monospace
   từ <input id="s" type="number" value="0" style="width:80px">s đến <input id="e" type="number" value="300" style="width:80px">s
   <select id="m"><option value="onnx-community/whisper-base">base (nhanh)</option><option value="onnx-community/whisper-small">small (chính xác hơn)</option></select>
   <button id="go">Chạy</button>
+  <div style="margin-top:8px">Danh sách đoạn (JSON [[s,e],...], để trống = nhận dạng cả đoạn):</div>
+  <textarea id="segs" style="min-height:60px"></textarea>
 </div>
 <div class="card"><div id="log">Chưa chạy.</div></div>
 <div class="card"><textarea id="out" readonly></textarea></div>
@@ -46,6 +48,19 @@ $('go').onclick = async () => {
     });
     log('Đang nhận dạng…');
     const t0 = performance.now();
+    const segList = $('segs').value.trim() ? JSON.parse($('segs').value) : null;
+    if (segList){
+      const all = buf.getChannelData(0), res = [];
+      for (const [a,b] of segList){
+        const d = all.slice(Math.floor(a*16000), Math.floor(b*16000));
+        const r = await asr(d, { language:'japanese', task:'transcribe' });
+        res.push({ s:a, e:b, t:(r.text||'').trim() });
+        if (res.length % 5 === 0) log(`  ${res.length}/${segList.length}`);
+      }
+      $('out').value = JSON.stringify(res);
+      log(`Xong sau ${((performance.now()-t0)/1000).toFixed(0)}s – ${res.length} đoạn.`);
+      document.title = 'DONE ' + res.length; return;
+    }
     const r = await asr(data, { language: 'japanese', task: 'transcribe', return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
     const chunks = (r.chunks || []).map(c => ({ s: +(c.timestamp[0] + s).toFixed(2), e: +((c.timestamp[1] ?? c.timestamp[0]) + s).toFixed(2), t: c.text.trim() }));
     $('out').value = JSON.stringify(chunks);
