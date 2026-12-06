@@ -73,6 +73,8 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
 .dots button{width:30px;height:30px;border-radius:8px;background:var(--line);font-size:12px}
 .dots button.cur{outline:2px solid var(--navy)}
 .dots button.done{background:var(--green);color:#fff}
+.romaji{font-size:15px;color:var(--blue);letter-spacing:.3px}
+.vi{font-size:15px;color:var(--muted);margin:4px 0 8px}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:9}
 .toast.on{opacity:1}
 .hide{display:none!important}
@@ -88,6 +90,8 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
   <header class="top"><h1>🎧 Shadowing</h1></header>
   <div id="envWarn"></div>
   <button class="btn block" id="newBtn">＋ Tạo bài mới (audio + lời thoại)</button>
+  <button class="btn block alt" id="impBtn" style="margin-top:8px">📥 Nhập gói bài có sẵn (.json)</button>
+  <input type="file" id="impFile" accept=".json,application/json" multiple hidden>
   <h3 style="margin:22px 0 10px">Bài của bạn</h3>
   <div id="lessonList"></div>
   <div class="card muted" style="margin-top:18px">
@@ -131,10 +135,18 @@ canvas.pitch{width:100%;height:140px;background:#fafaf7;border-radius:12px;displ
   <header class="top"><button class="back" data-go="home">‹ Bài học</button><h1 id="lTitle" style="font-size:18px"></h1></header>
   <div class="card stage">
     <div class="idx" id="pIdx"></div>
+    <div class="muted" id="pSpk"></div>
     <div class="target jp" id="pTarget"></div>
+    <div id="pExtra" class="hide"><div class="romaji" id="pRomaji"></div><div class="vi" id="pVi"></div></div>
+    <button class="mini" id="pToggle" style="margin-bottom:8px">Hiện cách đọc & nghĩa</button>
     <div class="row" style="justify-content:center;margin:6px 0 14px">
       <button class="btn alt" id="pPlay">▶ Nghe mẫu</button>
       <button class="btn alt" id="pLoop">🔁 ×3</button>
+    </div>
+    <div class="row hide" style="justify-content:center;gap:6px;margin-bottom:10px" id="pNudge">
+      <span class="muted">Chỉnh đoạn:</span>
+      <button class="mini" data-n="s,-0.2">Đầu ◀</button><button class="mini" data-n="s,0.2">Đầu ▶</button>
+      <button class="mini" data-n="e,-0.2">Cuối ◀</button><button class="mini" data-n="e,0.2">Cuối ▶</button>
     </div>
     <div class="row" style="justify-content:center;gap:6px" id="pSpeed">
       <span class="muted">Tốc độ</span>
@@ -208,11 +220,11 @@ async function renderHome(){
   let list = [];
   try { list = await dbAll(); } catch(e){ toast('Không mở được bộ nhớ máy'); }
   if (!list.find(l => l.id === 'demo')) { list.unshift(DEMO); dbPut(DEMO).catch(()=>{}); }
-  list.sort((a,b) => (a.demo?1:0)-(b.demo?1:0) || b.created - a.created);
+  list.sort((a,b) => (a.demo?1:0)-(b.demo?1:0) || a.name.localeCompare(b.name,'vi',{numeric:true}));
   $('lessonList').innerHTML = list.map(l => {
     const done = l.segs.filter(s => s.passed).length;
     return `<div class="card lesson" data-id="${esc(l.id)}"><div class="ic">${l.audio ? '音' : '声'}</div>
-      <div style="flex:1"><div class="nm jp">${esc(l.name)}</div><div class="muted">${done}/${l.segs.length} câu đạt</div>
+      <div style="flex:1"><div class="nm jp">${esc(l.name)}</div><div class="muted">${l.sub ? esc(l.sub)+' · ' : ''}${done}/${l.segs.length} câu đạt</div>
       <div class="pbar"><i style="width:${100*done/Math.max(1,l.segs.length)}%"></i></div></div>
       <button class="del" data-del="${esc(l.id)}" aria-label="Xóa">✕</button></div>`;
   }).join('');
@@ -342,6 +354,9 @@ function renderSeg(){
   const g = L.segs[idx];
   $('pIdx').textContent = `Câu ${idx+1} / ${L.segs.length}` + (g.best ? ` · tốt nhất ${g.best}%` : '');
   $('pTarget').textContent = g.text;
+  $('pSpk').textContent = g.spk ? g.spk + ':' : '';
+  $('pNudge').classList.toggle('hide', !L.audio);
+  renderExtra();
   $('pResult').classList.add('hide');
   $('pPrev').disabled = idx === 0; $('pNext').textContent = idx === L.segs.length-1 ? 'Xong ✓' : 'Câu sau ›';
   $('pDots').innerHTML = L.segs.map((s,i) => `<button class="${s.passed?'done':''} ${i===idx?'cur':''}" data-i="${i}">${i+1}</button>`).join('');
@@ -427,12 +442,19 @@ async function grade(blob){
   // map ký tự gốc -> vị trí trong chuỗi chuẩn hoá để tô màu đúng chữ
   const chars = [...target], keep = chars.map(c => norm(c).length > 0), tn = norm(target);
   let best = { score:0, ok:new Array(tn.length).fill(false), text: heard[0] || '' };
+  const kn = norm(g.kana || '');
   for (const h of (heard.length ? heard : [''])){
+    // so với cách đọc kana: nếu khớp hơn thì dùng điểm đó (tránh chấm oan chữ Hán / kana)
+    if (kn && kn !== tn){ const rk = lcsMatch([...kn], [...norm(h)]); const ek = Math.max(0, norm(h).length - rk.len);
+      const sk = Math.max(0, Math.round(100*(rk.len - ek*0.5)/kn.length));
+      if (sk > best.score) best = { score:sk, ok:null, kanaOk:rk.ok, text:h }; }
     const r = lcsMatch([...tn], [...norm(h)]);
     const extra = Math.max(0, norm(h).length - r.len);
     const score = tn.length ? Math.max(0, Math.round(100 * (r.len - extra*0.5) / tn.length)) : 0;
     if (score > best.score || !best.text) best = { score, ok:r.ok, text:h };
   }
+  if (!best.ok){ const r = lcsMatch([...tn], [...norm(best.text)]); best.ok = r.ok;
+    if (best.score >= THR) best.ok = best.ok.map(()=>true); }
   let k = 0;
   $('pTarget').innerHTML = chars.map((c,i) => keep[i] ? `<span class="${best.ok[k++]?'ok':'bad'}">${esc(c)}</span>` : esc(c)).join('');
   const noSR = !SR || (!heard.length && !recog);
@@ -514,6 +536,42 @@ function drawPitch(a, b){
   let sab=0, saa=0, sbb=0; P.forEach(([x,y]) => { sab+=(x-ma)*(y-mb); saa+=(x-ma)**2; sbb+=(y-mb)**2; });
   return sab / Math.sqrt(saa*sbb || 1);
 }
+
+/* ================= Nhập gói bài ================= */
+$('impBtn').onclick = () => $('impFile').click();
+$('impFile').onchange = async e => {
+  let ok = 0;
+  for (const f of e.target.files){
+    try {
+      const p = JSON.parse(await f.text());
+      if (p.format !== 'shadowing-pack-1') throw new Error('không đúng định dạng');
+      const bin = atob(p.audio), u8 = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+      const audio = new Blob([u8], { type: p.audioType || 'audio/mpeg' });
+      const id = 'p_' + p.name.replace(/\W+/g,'_').slice(0,40);
+      await dbPut({ id, name: p.name, sub: p.sub || '', created: Date.now() - ok, audio, audioType: audio.type,
+        segs: p.segs.map(g => ({ ...g, best:0, passed:false })) });
+      ok++;
+    } catch(err){ toast(f.name + ': ' + err.message); }
+  }
+  e.target.value = ''; if (ok){ toast('Đã nhập ' + ok + ' bài'); renderHome(); }
+};
+let showExtra = localStorage.getItem('sh.extra') === '1';
+$('pToggle').onclick = () => { showExtra = !showExtra; localStorage.setItem('sh.extra', showExtra ? '1':'0'); renderExtra(); };
+function renderExtra(){
+  const g = L.segs[idx], has = g.romaji || g.vi;
+  $('pToggle').classList.toggle('hide', !has);
+  $('pExtra').classList.toggle('hide', !(has && showExtra));
+  $('pToggle').textContent = showExtra ? 'Ẩn cách đọc & nghĩa' : 'Hiện cách đọc & nghĩa';
+  $('pRomaji').innerHTML = esc(g.romaji || '').replace(/⎤/g, '<b style="color:var(--red)">⎤</b>');
+  $('pVi').textContent = g.vi || '';
+}
+$('pNudge').onclick = e => {
+  const b = e.target.closest('[data-n]'); if (!b) return;
+  const [k, d] = b.dataset.n.split(','), g = L.segs[idx];
+  g[k] = Math.max(0, Math.round((g[k] + +d)*100)/100);
+  if (g.e - g.s < 0.3) g[k] -= +d;
+  dbPut(L).catch(()=>{}); toast(`Đoạn: ${g.s.toFixed(1)}s → ${g.e.toFixed(1)}s`); playSample();
+};
 
 renderHome();
 }
